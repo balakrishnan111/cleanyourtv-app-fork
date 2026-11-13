@@ -490,7 +490,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         idleClockMs = cfg.homeIdleClockMinutes * MINUTE_MS;
         backOpensClock = cfg.backOpensClock;
         bootToLiveTv = cfg.bootToLiveTv;
-        bootInputId = LaunchActions.inputId(cfg.launchActions.get(cfg.liveTvPackage));
+        bootInputId = (cfg.liveTvInputId != null && !cfg.liveTvInputId.isEmpty())
+                ? cfg.liveTvInputId
+                : LaunchActions.inputId(cfg.launchActions.get(cfg.liveTvPackage));
         openOnStartChoice = cfg.openOnStartChoice;
         openOnStartWaitMs = cfg.openOnStartNetworkWait * 1000L;
         openOnStartOnWake = OpenOnStart.onWake(cfg.openOnStartChoice, cfg.openOnStartOnWake);
@@ -833,11 +835,7 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
             ((TextView) btnSettings).setText(R.string.launcher_settings);
             ((TextView) btnSettings).setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_home_settings_pill, 0, 0, 0);
         }
-        btnSettings.setOnClickListener(v -> {
-            if (launcherSettingsButton) startActivityForResult(
-                    new Intent(this, LauncherSettingsActivity.class), LAUNCHER_SETTINGS_REQUEST);
-            else open(systemIntent(Settings.ACTION_SETTINGS));
-        });
+        btnSettings.setOnClickListener(v -> showSettingsMenu());
         btnReorder = findViewById(R.id.btnReorder);
         btnReorder.setOnClickListener(v -> toggleReorder());
         btnReorder.setVisibility(cfg.reorderButton ? View.VISIBLE : View.GONE);
@@ -1430,11 +1428,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (homeIgnoreChannelKeys && RemoteKeys.isChannelKey(event.getKeyCode())) return true;
-        // Vendor keys (TCL Netflix button, 4062) never reach the key services, only the focused window, so their
-        // "hold:" entries run here too or nowhere. Only while resumed: onPause releases Home's holds, and a DOWN
-        // taken after that would arm one nothing releases.
-        if (resumed && event.getKeyCode() >= 1000 && RemoteKeys.handle(this, event, homeAppKeys.get(event.getKeyCode()),
+        if (resumed && RemoteKeys.handle(this, event, homeAppKeys.get(event.getKeyCode()),
                 homeHoldAppKeys.get(event.getKeyCode()))) return true;
+        if (event.getKeyCode() == KeyEvent.KEYCODE_GUIDE || event.getKeyCode() == KeyEvent.KEYCODE_TV) {
+            if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
+                Intent liveTv = liveTvIntent();
+                if (liveTv != null) open(liveTv);
+            }
+            return true;
+        }
         if (handleSettingsKey(event)) return true;
         if (holdOk(event)) return true;
         if (tileMenuEnabled && !reordering && openPopup == null && cardPrompt == null
@@ -3242,11 +3244,15 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         if (!bootToLiveTv && app.isEmpty()) return false;
         int boot = OpenOnStart.boot(this);
         SharedPreferences prefs = getSharedPreferences(OpenOnStart.BOOT_PREFS, MODE_PRIVATE);
-        String target = bootToLiveTv ? liveTvPkg : app;
+        String target = bootToLiveTv ? (bootInputId != null ? bootInputId : liveTvPkg) : app;
         if (!OpenOnStart.due(boot, prefs.getInt(OpenOnStart.BOOT_KEY, -1), target, getPackageName())) return false;
         if (!prefs.edit().putInt(OpenOnStart.BOOT_KEY, boot).commit()) return false;
         if (bootToLiveTv && bootInputId != null) {
             openInput(bootInputId);
+            return true;
+        }
+        if (app.startsWith("input:")) {
+            openInput(app.substring(6));
             return true;
         }
         Intent i = bootToLiveTv ? liveTvIntent() : OpenOnStart.intent(getPackageManager(), app);
@@ -3257,8 +3263,16 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
     /** open_on_start_on_wake: the remote's power button is a light sleep on some sets, with no boot for
      *  openLiveTvAfterBoot to catch. */
     private void openStartAppOnWake() {
+        if (bootToLiveTv && bootInputId != null) {
+            openInput(bootInputId);
+            return;
+        }
         String app = getSharedPreferences(Config.SETTINGS_NAME, MODE_PRIVATE).getString(OpenOnStart.KEY, "");
         if (app.isEmpty() || app.equals(getPackageName())) return;
+        if (app.startsWith("input:")) {
+            openInput(app.substring(6));
+            return;
+        }
         Intent i = OpenOnStart.intent(getPackageManager(), app);
         if (i != null) openWhenReady(i);
     }
@@ -3279,11 +3293,21 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
 
     /** The Live TV app's launch intent: its leanback entry point, or the configured action if it has none. */
     private Intent liveTvIntent() {
-        if (liveTvPkg.isEmpty()) return null;
-        Intent i = getPackageManager().getLeanbackLaunchIntentForPackage(liveTvPkg);
-        if (i != null || liveTvAction.isEmpty()) return i;
-        Intent byAction = new Intent(liveTvAction).setPackage(liveTvPkg);
-        return getPackageManager().resolveActivity(byAction, 0) != null ? byAction : null;
+        PackageManager pm = getPackageManager();
+        if (!liveTvPkg.isEmpty()) {
+            Intent i = pm.getLeanbackLaunchIntentForPackage(liveTvPkg);
+            if (i != null) return i;
+            if (!liveTvAction.isEmpty()) {
+                Intent byAction = new Intent(liveTvAction).setPackage(liveTvPkg);
+                if (pm.resolveActivity(byAction, 0) != null) return byAction;
+            }
+        }
+        String[] fallbacks = {"com.vt.tv.tvcenter", "com.mediatek.wwtv.tvcenter", "com.tcl.tv", "com.sony.dtv.tvx"};
+        for (String pkg : fallbacks) {
+            Intent fb = pm.getLeanbackLaunchIntentForPackage(pkg);
+            if (fb != null) return fb;
+        }
+        return null;
     }
 
     /** The TV's own source-selection panel, for TVs that have no TvInputManager (TCL Android TV 9): a
@@ -3715,11 +3739,9 @@ public class MainActivity extends Activity implements AppAdapter.TileListener {
         View panel = getLayoutInflater().inflate(R.layout.popup_inputs, root, false);
         LinearLayout rows = panel.findViewById(R.id.rows);
         PopupWindow popup = glassPopup(panel, (int) (200 * density));
-        if (!launcherSettingsButton) addSettingsMenuRow(rows, popup, R.string.launcher_settings, () -> startActivityForResult(
+        addSettingsMenuRow(rows, popup, R.string.launcher_settings, () -> startActivityForResult(
                 new Intent(this, LauncherSettingsActivity.class), LAUNCHER_SETTINGS_REQUEST));
-        // Firmware that ships its own settings app next to the AOSP one (Xiaomi China is one): the
-        // vendor app holds pages the AOSP settings has no row for, such as Account & Security with
-        // the ADB switch. Offered here only while one of them is installed.
+        addSettingsMenuRow(rows, popup, R.string.tv_settings, () -> open(systemIntent(Settings.ACTION_SETTINGS)));
         if (SystemSettings.vendorIntent(this) != null) {
             addSettingsMenuRow(rows, popup, R.string.native_settings, () -> {
                 Intent vendor = SystemSettings.vendorIntent(this);

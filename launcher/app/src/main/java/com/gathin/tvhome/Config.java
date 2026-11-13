@@ -44,6 +44,15 @@ final class Config {
     static final String WALLPAPER_CHOICE_KEY = "wallpaper_choice";
     static final String DOCK_OPACITY_KEY = "dock_opacity";
     static final String CLOCK_FORMAT_KEY = "clock_format";
+    static final String BOOT_TO_LIVE_TV_KEY = "boot_to_live_tv";
+    static final String LIVE_TV_INPUT_ID_KEY = "live_tv_input_id";
+    static final String HANDLE_VIEW_INPUTS_KEY = "handle_view_inputs";
+    static final String INPUTS_CONNECTED_ONLY_KEY = "inputs_connected_only";
+    static final String DOCK_BAND_KEY = "dock_band";
+    static final String DOCK_GLASS_KEY = "dock_glass";
+    static final String GLOW_STYLE_KEY = "glow_style";
+    static final String GLASS_STYLE_KEY = "glass_style";
+    static final String CINEMATIC_HOME_KEY = "cinematic_home";
     /**
      * Counts the changes made in Launcher settings. Home remembers the count it was built with and rebuilds on
      * resume when it differs, however the settings were left (see MainActivity#onResume).
@@ -677,11 +686,38 @@ final class Config {
         // Unmounted storage looks like a theme reset; compare only once the file is readable.
         if (mounted) syncThemeChoices(choices, dir, file);
         int chosenColumns = choices.getInt("columns", columns);
-        if (chosenColumns >= 4 && chosenColumns <= 7) columns = chosenColumns;
+        if (chosenColumns >= 4 && chosenColumns <= 8) columns = chosenColumns;
         int chosenRows = choices.getInt(ROWS_BELOW_DOCK_KEY, rowsBelow);
         if (chosenRows >= 0 && chosenRows <= 3) rowsBelow = chosenRows;
         animations = choices.getBoolean("animations", animations);
         advancedEffects = choices.getBoolean("advanced_effects", advancedEffects);
+        if (choices.contains(BOOT_TO_LIVE_TV_KEY)) {
+            bootToLiveTv = choices.getBoolean(BOOT_TO_LIVE_TV_KEY, bootToLiveTv);
+        }
+        if (choices.contains(LIVE_TV_INPUT_ID_KEY)) {
+            liveTvInputId = choices.getString(LIVE_TV_INPUT_ID_KEY, liveTvInputId);
+        }
+        if (choices.contains(HANDLE_VIEW_INPUTS_KEY)) {
+            handleViewInputs = choices.getBoolean(HANDLE_VIEW_INPUTS_KEY, handleViewInputs);
+        }
+        if (choices.contains(INPUTS_CONNECTED_ONLY_KEY)) {
+            inputsConnectedOnly = choices.getBoolean(INPUTS_CONNECTED_ONLY_KEY, inputsConnectedOnly);
+        }
+        if (choices.contains(DOCK_BAND_KEY)) {
+            dockBand = choices.getBoolean(DOCK_BAND_KEY, dockBand);
+        }
+        if (choices.contains(DOCK_GLASS_KEY)) {
+            dockGlass = choices.getBoolean(DOCK_GLASS_KEY, dockGlass);
+        }
+        if (choices.contains(GLOW_STYLE_KEY)) {
+            glowStyle = choices.getString(GLOW_STYLE_KEY, glowStyle);
+        }
+        if (choices.contains(GLASS_STYLE_KEY)) {
+            glassStyle = choices.getString(GLASS_STYLE_KEY, glassStyle);
+        }
+        if (choices.contains(CINEMATIC_HOME_KEY)) {
+            cinematic = choices.getBoolean(CINEMATIC_HOME_KEY, cinematic);
+        }
         File wallpaper = dir != null ? new File(dir, WALLPAPER_NAME) : null;
         if (wallpaper != null && !(wallpaper.isFile() && wallpaper.length() > 0)) wallpaper = null;
         // A theme can also switch the wallpaper off while the file is still there.
@@ -692,6 +728,7 @@ final class Config {
         int dockOpacity = json == null ? 100 : integer(json, "dock_opacity", 100, 30, 100);
         dockOpacity = chosenDockOpacity(choices.getInt(DOCK_OPACITY_KEY, -1), dockOpacity);
         clockFormat = choices.getString(CLOCK_FORMAT_KEY, clockFormat);
+        if (choices.contains(BOOT_TO_LIVE_TV_KEY)) bootToLiveTv = choices.getBoolean(BOOT_TO_LIVE_TV_KEY, bootToLiveTv);
         String wallpaperOrder = json == null ? WallpaperRotation.ORDER_SHUFFLE
                 : string(json, "wallpaper_order", WallpaperRotation.ORDER_SHUFFLE);
         // An unknown order must not silently change how an existing collection rotates.
@@ -765,29 +802,34 @@ final class Config {
         return races;
     }
 
+    private static final String[] THEME_RESET_KEYS = {
+        "columns", "animations", "advanced_effects", ROWS_BELOW_DOCK_KEY,
+        WALLPAPER_CHOICE_KEY, DOCK_OPACITY_KEY, CLOCK_FORMAT_KEY,
+        HANDLE_VIEW_INPUTS_KEY, INPUTS_CONNECTED_ONLY_KEY, DOCK_BAND_KEY,
+        DOCK_GLASS_KEY, GLOW_STYLE_KEY, GLASS_STYLE_KEY, CINEMATIC_HOME_KEY
+    };
+
     private static void syncThemeChoices(SharedPreferences choices, File dir, File config) {
         File revision = dir == null ? null : new File(dir, THEME_REVISION_NAME);
         String token = revisionToken(revision);
         String signature = fileStamp(config) + ":" + token;
         String seen = choices.getString(THEME_SIGNATURE_KEY, null);
         if (seen == null) {
-            // Existing preferences survive an app upgrade, unless the first launch follows an
-            // explicit theme push or reset by the updated tools.
             SharedPreferences.Editor editor = choices.edit();
-            if (!"absent".equals(token)) editor.remove("columns").remove("animations")
-                    .remove("advanced_effects").remove(ROWS_BELOW_DOCK_KEY).remove(WALLPAPER_CHOICE_KEY)
-                    .remove(DOCK_OPACITY_KEY).remove(CLOCK_FORMAT_KEY);
+            if (!"absent".equals(token)) {
+                for (String k : THEME_RESET_KEYS) editor.remove(k);
+            }
             editor.putString(THEME_SIGNATURE_KEY, signature).commit();
         } else if (!seen.equals(signature)) {
-            choices.edit().remove("columns").remove("animations").remove("advanced_effects")
-                    .remove(ROWS_BELOW_DOCK_KEY).remove(WALLPAPER_CHOICE_KEY).remove(DOCK_OPACITY_KEY)
-                    .remove(CLOCK_FORMAT_KEY).putString(THEME_SIGNATURE_KEY, signature).commit();
+            SharedPreferences.Editor editor = choices.edit();
+            for (String k : THEME_RESET_KEYS) editor.remove(k);
+            editor.putString(THEME_SIGNATURE_KEY, signature).commit();
         }
     }
 
     /** The dock band opacity chosen in Launcher settings, or the theme's when none (or an out-of-range one) is saved. */
     static int chosenDockOpacity(int chosen, int theme) {
-        return chosen >= 30 && chosen <= 100 ? chosen : theme;
+        return chosen >= 0 && chosen <= 100 ? chosen : theme;
     }
 
     private static String fileStamp(File file) {
