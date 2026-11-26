@@ -181,11 +181,23 @@
             style="@style/SettingsRow"
             android:layout_marginTop="10dp" />
 
+        <TextView android:id="@+id/catDockGrid" style="@style/SettingsRow" android:layout_marginTop="18dp" android:text="Dock &amp; Grid…" />
+        <TextView android:id="@+id/catTopBar" style="@style/SettingsRow" android:layout_marginTop="10dp" android:text="Top Bar &amp; Pills…" />
+        <TextView android:id="@+id/catLibrary" style="@style/SettingsRow" android:layout_marginTop="10dp" android:text="App Library &amp; Tiles…" />
+        <TextView android:id="@+id/catEffects" style="@style/SettingsRow" android:layout_marginTop="10dp" android:text="Effects &amp; Clock…" />
+        <TextView android:id="@+id/catRemote" style="@style/SettingsRow" android:layout_marginTop="10dp" android:text="Remote &amp; Startup…" />
+
         <TextView
             android:id="@+id/followThemeChoice"
             style="@style/SettingsRow"
             android:layout_marginTop="18dp"
             android:text="@string/follow_theme" />
+
+        <TextView
+            android:id="@+id/cleanRestartChoice"
+            style="@style/SettingsRow"
+            android:layout_marginTop="10dp"
+            android:text="Clean config &amp; restart launcher" />
 
         <TextView
             android:id="@+id/defaultHomeChoice"

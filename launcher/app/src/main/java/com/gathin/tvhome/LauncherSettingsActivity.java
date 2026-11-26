@@ -53,6 +53,42 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
     private int dialogMode;
     private String[] dialogValues;
     private List<File> wallpaperImages;
+    private int activeCat = -1;
+    private String activeIntKey;
+    private int[] activeIntPresets;
+
+    private static final String[] CAT_TITLES = {
+            "Dock & Grid", "Top Bar & Pills", "App Library & Tiles", "Effects & Clock", "Remote & Startup"
+    };
+    private static final int[] CAT_IDS = {
+            R.id.catDockGrid, R.id.catTopBar, R.id.catLibrary, R.id.catEffects, R.id.catRemote
+    };
+    private static final String[][] CAT_KEYS = {
+            {"dock_row", "single_row", "dock_band_all", "dock_even_padding", "fill_dock", "dock_title", "always_show_names", "uniform_tiles"},
+            {"top_menu", "launcher_settings_button", "reorder_button", "icon_only_buttons", "icon_only_inputs", "icon_only_vpn",
+                    "show_network_pill", "show_inputs_pill", "wifi_status_color", "wifi_status_warnings",
+                    "show_stats", "show_greeting", "header_white", "date_below_clock", "shamsi_date", "lunar_date"},
+            {"app_library", "library_button", "show_library_pill", "app_library_selection", "library_ok_opens", "tile_menu", "module_cards"},
+            {"ambient_glow", "app_glow", "glow_snap", "fade_rows", "reduced_motion", "focus_overshoot",
+                    "cinematic_dots", "cinematic_white_focus", "cinematic_scrim", "cinematic_art",
+                    "wallpaper_true_color", "wallpaper_captions", "sky_intensity",
+                    "home_idle_clock_minutes", "back_opens_clock", "clock_wallpaper", "clock_wallpaper_dim", "clock_glow"},
+            {"open_on_start_on_wake", "open_on_start_network_wait", "inputs_cec_state_only", "home_ignore_channel_keys",
+                    "key_filter", "gamepad_passthrough", "consume_volume_keys", "volume_pauses_filter",
+                    "home_long_press_home", "power_on_home", "power_on_home_always", "settings_key_panel", "settings_key_clear_task"}
+    };
+
+    private static int[] presetsFor(String key) {
+        switch (key) {
+            case "cinematic_scrim":
+            case "cinematic_art":
+            case "sky_intensity": return new int[]{0, 25, 50, 75, 100};
+            case "home_idle_clock_minutes": return new int[]{0, 5, 10, 15, 30};
+            case "clock_wallpaper_dim": return new int[]{0, 25, 50, 75, 90};
+            case "open_on_start_network_wait": return new int[]{0, 15, 30, 60, 180};
+            default: return null;
+        }
+    }
 
 
 
@@ -110,7 +146,8 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
                 R.id.liveTvInputChoice, R.id.openOnStartChoice, R.id.dockBandChoice,
                 R.id.dockGlassChoice, R.id.cinematicHomeChoice, R.id.glowStyleChoice,
                 R.id.glassStyleChoice, R.id.handleViewInputsChoice, R.id.inputsConnectedOnlyChoice,
-                R.id.followThemeChoice, R.id.defaultHomeChoice, R.id.tvSettingsChoice
+                R.id.catDockGrid, R.id.catTopBar, R.id.catLibrary, R.id.catEffects, R.id.catRemote,
+                R.id.followThemeChoice, R.id.cleanRestartChoice, R.id.defaultHomeChoice, R.id.tvSettingsChoice
         };
         for (int cid : allClicks) findViewById(cid).setOnClickListener(this);
         refresh();
@@ -188,8 +225,70 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
         } else if (dialogMode == 7) {
             setAdvanced(true);
             return;
+        } else if (dialogMode == 8) {
+            String key = CAT_KEYS[activeCat][which];
+            int[] presets = presetsFor(key);
+            if (presets == null) {
+                choices.edit().putBoolean(key, !config.boolOf(key)).apply();
+                loadConfig();
+                applyRefresh();
+                showCategoryDialog(activeCat);
+            } else {
+                activeIntKey = key;
+                activeIntPresets = presets;
+                String[] labels = new String[presets.length];
+                int cur = config.intOf(key);
+                int checked = 0;
+                for (int i = 0; i < presets.length; i++) {
+                    labels[i] = String.valueOf(presets[i]);
+                    if (presets[i] == cur) checked = i;
+                }
+                dialogMode = 9;
+                new AlertDialog.Builder(this).setTitle(key).setSingleChoiceItems(labels, checked, this)
+                        .setNegativeButton(android.R.string.cancel, null).show();
+            }
+            return;
+        } else if (dialogMode == 9) {
+            choices.edit().putInt(activeIntKey, activeIntPresets[which]).apply();
+            loadConfig();
+            applyRefresh();
+            showCategoryDialog(activeCat);
+            return;
+        } else if (dialogMode == 10) {
+            choices.edit().clear().commit();
+            getSharedPreferences(OpenOnStart.BOOT_PREFS, MODE_PRIVATE).edit().clear().commit();
+            File dir = Config.dir(this);
+            if (dir != null) {
+                File[] wp = new File(dir, "wallpapers").listFiles();
+                if (wp != null) for (File f : wp) f.delete();
+                new File(dir, "wallpapers").delete();
+                new File(dir, Config.FILE_NAME).delete();
+                new File(dir, "theme_revision").delete();
+                new File(dir, Config.WALLPAPER_NAME).delete();
+                new File(dir, "custom_wallpaper.jpg").delete();
+            }
+            startActivity(new Intent(this, MainActivity.class)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
+            finishAffinity();
+            return;
         }
         applyRefresh();
+    }
+
+    private void showCategoryDialog(int cat) {
+        activeCat = cat;
+        String[] keys = CAT_KEYS[cat];
+        String[] items = new String[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            String k = keys[i];
+            String val = presetsFor(k) == null
+                    ? getString(config.boolOf(k) ? R.string.on : R.string.off)
+                    : String.valueOf(config.intOf(k));
+            items[i] = k + ": " + val;
+        }
+        dialogMode = 8;
+        new AlertDialog.Builder(this).setTitle(CAT_TITLES[cat]).setItems(items, this)
+                .setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void clearBootSkip() {
@@ -299,10 +398,21 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
             choices.edit().clear().commit();
             loadConfig();
             applyRefresh();
+        } else if (id == R.id.cleanRestartChoice) {
+            dialogMode = 10;
+            new AlertDialog.Builder(this)
+                    .setTitle("Clean config & restart")
+                    .setMessage("Clear all launcher settings, theme config, and custom wallpapers, then restart?")
+                    .setPositiveButton(android.R.string.ok, this)
+                    .setNegativeButton(android.R.string.cancel, null).show();
         } else if (id == R.id.defaultHomeChoice) {
             open(new Intent(this, HomeSettingsActivity.class));
         } else if (id == R.id.tvSettingsChoice) {
             open(SystemSettings.intent(this, Settings.ACTION_SETTINGS));
+        } else {
+            for (int i = 0; i < CAT_IDS.length; i++) {
+                if (id == CAT_IDS[i]) { showCategoryDialog(i); return; }
+            }
         }
     }
 
