@@ -864,6 +864,12 @@ final class Config {
 
     boolean boolOf(String key) {
         switch (key) {
+            case "dock_band": return dockBand;
+            case "dock_glass": return dockGlass;
+            case "cinematic_home": return cinematicHome;
+            case "boot_to_live_tv": return bootToLiveTv;
+            case "handle_view_inputs": return handleViewInputs;
+            case "inputs_connected_only": return inputsConnectedOnly;
             case "dock_row": return dockRow;
             case "single_row": return singleRow;
             case "dock_band_all": return dockBandAll;
