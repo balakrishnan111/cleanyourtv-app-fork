@@ -691,33 +691,15 @@ final class Config {
         if (chosenRows >= 0 && chosenRows <= 3) rowsBelow = chosenRows;
         animations = choices.getBoolean("animations", animations);
         advancedEffects = choices.getBoolean("advanced_effects", advancedEffects);
-        if (choices.contains(BOOT_TO_LIVE_TV_KEY)) {
-            bootToLiveTv = choices.getBoolean(BOOT_TO_LIVE_TV_KEY, bootToLiveTv);
-        }
-        if (choices.contains(LIVE_TV_INPUT_ID_KEY)) {
-            liveTvInputId = choices.getString(LIVE_TV_INPUT_ID_KEY, liveTvInputId);
-        }
-        if (choices.contains(HANDLE_VIEW_INPUTS_KEY)) {
-            handleViewInputs = choices.getBoolean(HANDLE_VIEW_INPUTS_KEY, handleViewInputs);
-        }
-        if (choices.contains(INPUTS_CONNECTED_ONLY_KEY)) {
-            inputsConnectedOnly = choices.getBoolean(INPUTS_CONNECTED_ONLY_KEY, inputsConnectedOnly);
-        }
-        if (choices.contains(DOCK_BAND_KEY)) {
-            dockBand = choices.getBoolean(DOCK_BAND_KEY, dockBand);
-        }
-        if (choices.contains(DOCK_GLASS_KEY)) {
-            dockGlass = choices.getBoolean(DOCK_GLASS_KEY, dockGlass);
-        }
-        if (choices.contains(GLOW_STYLE_KEY)) {
-            glowStyle = choices.getString(GLOW_STYLE_KEY, glowStyle);
-        }
-        if (choices.contains(GLASS_STYLE_KEY)) {
-            glassStyle = choices.getString(GLASS_STYLE_KEY, glassStyle);
-        }
-        if (choices.contains(CINEMATIC_HOME_KEY)) {
-            cinematic = choices.getBoolean(CINEMATIC_HOME_KEY, cinematic);
-        }
+        bootToLiveTv = choices.getBoolean(BOOT_TO_LIVE_TV_KEY, bootToLiveTv);
+        liveTvInputId = choices.getString(LIVE_TV_INPUT_ID_KEY, liveTvInputId);
+        handleViewInputs = choices.getBoolean(HANDLE_VIEW_INPUTS_KEY, handleViewInputs);
+        inputsConnectedOnly = choices.getBoolean(INPUTS_CONNECTED_ONLY_KEY, inputsConnectedOnly);
+        dockBand = choices.getBoolean(DOCK_BAND_KEY, dockBand);
+        dockGlass = choices.getBoolean(DOCK_GLASS_KEY, dockGlass);
+        glowStyle = choices.getString(GLOW_STYLE_KEY, glowStyle);
+        glassStyle = choices.getString(GLASS_STYLE_KEY, glassStyle);
+        cinematic = choices.getBoolean(CINEMATIC_HOME_KEY, cinematic);
         File wallpaper = dir != null ? new File(dir, WALLPAPER_NAME) : null;
         if (wallpaper != null && !(wallpaper.isFile() && wallpaper.length() > 0)) wallpaper = null;
         // A theme can also switch the wallpaper off while the file is still there.
@@ -728,7 +710,6 @@ final class Config {
         int dockOpacity = json == null ? 100 : integer(json, "dock_opacity", 100, 30, 100);
         dockOpacity = chosenDockOpacity(choices.getInt(DOCK_OPACITY_KEY, -1), dockOpacity);
         clockFormat = choices.getString(CLOCK_FORMAT_KEY, clockFormat);
-        if (choices.contains(BOOT_TO_LIVE_TV_KEY)) bootToLiveTv = choices.getBoolean(BOOT_TO_LIVE_TV_KEY, bootToLiveTv);
         String wallpaperOrder = json == null ? WallpaperRotation.ORDER_SHUFFLE
                 : string(json, "wallpaper_order", WallpaperRotation.ORDER_SHUFFLE);
         // An unknown order must not silently change how an existing collection rotates.
@@ -814,15 +795,11 @@ final class Config {
         String token = revisionToken(revision);
         String signature = fileStamp(config) + ":" + token;
         String seen = choices.getString(THEME_SIGNATURE_KEY, null);
-        if (seen == null) {
+        if (seen == null || !seen.equals(signature)) {
             SharedPreferences.Editor editor = choices.edit();
-            if (!"absent".equals(token)) {
+            if (seen != null || !"absent".equals(token)) {
                 for (String k : THEME_RESET_KEYS) editor.remove(k);
             }
-            editor.putString(THEME_SIGNATURE_KEY, signature).commit();
-        } else if (!seen.equals(signature)) {
-            SharedPreferences.Editor editor = choices.edit();
-            for (String k : THEME_RESET_KEYS) editor.remove(k);
             editor.putString(THEME_SIGNATURE_KEY, signature).commit();
         }
     }

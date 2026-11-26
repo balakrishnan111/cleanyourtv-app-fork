@@ -28,7 +28,7 @@ import java.util.Collections;
 import java.util.List;
 
 /** Remote-friendly settings owned by the launcher; system settings stay one row away. */
-public final class LauncherSettingsActivity extends Activity implements View.OnClickListener {
+public final class LauncherSettingsActivity extends Activity implements View.OnClickListener, DialogInterface.OnClickListener {
     @Override
     protected void attachBaseContext(android.content.Context base) {
         super.attachBaseContext(LauncherLocale.wrap(base));   // locale
@@ -49,8 +49,10 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
     private String clockFormat;
     private boolean animations;
     private boolean advancedEffects;
-    private boolean bootToLiveTv;
     private String liveTvInputId;
+    private int dialogMode;
+    private String[] dialogValues;
+    private List<File> wallpaperImages;
 
 
 
@@ -72,7 +74,6 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
         clockFormat = config.clockFormat;
         animations = config.animations;
         advancedEffects = config.animations && config.advancedEffects;
-        bootToLiveTv = choices.getBoolean(Config.BOOT_TO_LIVE_TV_KEY, config.bootToLiveTv);
         liveTvInputId = choices.getString(Config.LIVE_TV_INPUT_ID_KEY, config.liveTvInputId);
     }
 
@@ -123,19 +124,72 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
         for (int i = views.length - 1; i >= 0; i--) row.addView(views[i]);
     }
 
-    interface ChoiceListener {
-        void onChoice(int which);
-    }
-
-    private void showDialog(int titleRes, String[] items, int checked, ChoiceListener listener) {
+    private void showDialog(int titleRes, String[] items, int checked, int mode, String[] values) {
+        dialogMode = mode;
+        dialogValues = values;
         new AlertDialog.Builder(this)
                 .setTitle(titleRes)
-                .setSingleChoiceItems(items, checked, (dialog, which) -> {
-                    dialog.dismiss();
-                    listener.onChoice(which);
-                })
+                .setSingleChoiceItems(items, checked, this)
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    @Override
+    public void onClick(DialogInterface dialog, int which) {
+        dialog.dismiss();
+        if (dialogMode == 1) {
+            String name = THEMES[which];
+            choices.edit().putString("selected_theme", name).apply();
+            File dir = Config.dir(this);
+            if (dir != null) {
+                File conf = new File(dir, Config.FILE_NAME);
+                if (which == 0) conf.delete();
+                else {
+                    try (FileOutputStream out = new FileOutputStream(conf)) {
+                        out.write(THEME_JSONS[which].getBytes(StandardCharsets.UTF_8));
+                    } catch (IOException ignored) {}
+                }
+            }
+            toast(R.string.theme_applied);
+        } else if (dialogMode == 2) {
+            liveTvInputId = dialogValues[which];
+            if (liveTvInputId.isEmpty()) choices.edit().remove(Config.LIVE_TV_INPUT_ID_KEY).apply();
+            else choices.edit().putString(Config.LIVE_TV_INPUT_ID_KEY, liveTvInputId).putBoolean(Config.BOOT_TO_LIVE_TV_KEY, true).apply();
+            clearBootSkip();
+        } else if (dialogMode == 3) {
+            if (which == 0) choices.edit().remove(OpenOnStart.KEY).apply();
+            else {
+                OpenOnStart.skipThisBoot(this);
+                choices.edit().putString(OpenOnStart.KEY, dialogValues[which]).apply();
+            }
+            refresh();
+            return;
+        } else if (dialogMode == 4 || dialogMode == 5) {
+            choices.edit().putString(dialogMode == 4 ? Config.GLOW_STYLE_KEY : Config.GLASS_STYLE_KEY, dialogValues[which]).apply();
+        } else if (dialogMode == 6) {
+            if (which == DialogInterface.BUTTON_NEUTRAL) {
+                choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).apply();
+            } else if (which == 0) {
+                try {
+                    startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), REQ_PICK_WALLPAPER);
+                } catch (Exception e) {
+                    Toast.makeText(this, R.string.not_available, Toast.LENGTH_LONG).show();
+                }
+                return;
+            } else if (which == wallpaperImages.size() + 2) {
+                clearCustomWallpapers();
+                return;
+            } else if (which == wallpaperImages.size() + 1) {
+                choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, "none").apply();
+            } else {
+                choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, wallpaperImages.get(which - 1).getAbsolutePath()).apply();
+                toast(R.string.wallpaper_applied);
+            }
+        } else if (dialogMode == 7) {
+            setAdvanced(true);
+            return;
+        }
+        applyRefresh();
     }
 
     private void clearBootSkip() {
@@ -155,24 +209,14 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
             }
         }
         String[] labels = new String[inputList.size()];
+        String[] values = new String[inputList.size()];
         int checked = 0;
         for (int i = 0; i < inputList.size(); i++) {
             labels[i] = inputList.get(i)[0];
-            if (inputList.get(i)[1].equals(liveTvInputId)) checked = i;
+            values[i] = inputList.get(i)[1];
+            if (values[i].equals(liveTvInputId)) checked = i;
         }
-        showDialog(R.string.live_tv_input_label, labels, checked, which -> {
-            liveTvInputId = inputList.get(which)[1];
-            if (liveTvInputId.isEmpty()) {
-                choices.edit().remove(Config.LIVE_TV_INPUT_ID_KEY).apply();
-            } else {
-                choices.edit().putString(Config.LIVE_TV_INPUT_ID_KEY, liveTvInputId)
-                        .putBoolean(Config.BOOT_TO_LIVE_TV_KEY, true).apply();
-                bootToLiveTv = true;
-            }
-            clearBootSkip();
-            changed();
-            refresh();
-        });
+        showDialog(R.string.live_tv_input_label, labels, checked, 2, values);
     }
 
     private String getLiveTvInputLabel(String id) {
@@ -207,49 +251,31 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
             choices.edit().putString(Config.CLOCK_FORMAT_KEY, clockFormat).apply();
         }
         if (col > 0 || row >= 0 || dock >= 0 || id == R.id.clockSystem || id == R.id.clock12 || id == R.id.clock24) {
-            changed();
-            refresh();
+            applyRefresh();
             return;
         }
         if (id == R.id.themeChoice) {
-            showDialog(R.string.theme_label, THEMES, indexOf(THEMES, choices.getString("selected_theme", "Default")), which -> {
-                String name = THEMES[which];
-                choices.edit().putString("selected_theme", name).apply();
-                File dir = Config.dir(this);
-                if (dir != null) {
-                    File conf = new File(dir, Config.FILE_NAME);
-                    if (which == 0) conf.delete();
-                    else {
-                        try (FileOutputStream out = new FileOutputStream(conf)) {
-                            out.write(THEME_JSONS[which].getBytes(StandardCharsets.UTF_8));
-                        } catch (IOException ignored) {}
-                    }
-                }
-                changed();
-                Toast.makeText(this, R.string.theme_applied, Toast.LENGTH_SHORT).show();
-                refresh();
-            });
+            showDialog(R.string.theme_label, THEMES, indexOf(THEMES, choices.getString("selected_theme", "Default")), 1, THEMES);
         } else if (id == R.id.wallpaperChoice) {
             showWallpaperPicker();
         } else if (id == R.id.animationsChoice) {
             animations = !animations;
             if (!animations) advancedEffects = false;
             choices.edit().putBoolean("animations", animations).putBoolean("advanced_effects", advancedEffects).apply();
-            changed();
-            refresh();
+            applyRefresh();
         } else if (id == R.id.advancedChoice) {
             if (advancedEffects) setAdvanced(false);
-            else new AlertDialog.Builder(this)
-                    .setTitle(R.string.advanced_effects)
-                    .setMessage(R.string.advanced_effects_warning)
-                    .setPositiveButton(R.string.enable, (d, w) -> setAdvanced(true))
-                    .setNegativeButton(android.R.string.cancel, null).show();
+            else {
+                dialogMode = 7;
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.advanced_effects)
+                        .setMessage(R.string.advanced_effects_warning)
+                        .setPositiveButton(R.string.enable, this)
+                        .setNegativeButton(android.R.string.cancel, null).show();
+            }
         } else if (id == R.id.bootToLiveTvChoice) {
-            bootToLiveTv = !bootToLiveTv;
-            choices.edit().putBoolean(Config.BOOT_TO_LIVE_TV_KEY, bootToLiveTv).apply();
             clearBootSkip();
-            changed();
-            refresh();
+            toggle(Config.BOOT_TO_LIVE_TV_KEY, config.bootToLiveTv);
         } else if (id == R.id.liveTvInputChoice) {
             showLiveTvInputPicker();
         } else if (id == R.id.openOnStartChoice) {
@@ -261,9 +287,9 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
         } else if (id == R.id.cinematicHomeChoice) {
             toggle(Config.CINEMATIC_HOME_KEY, config.cinematicHome);
         } else if (id == R.id.glowStyleChoice) {
-            showStyleDialog(R.string.glow_style_label, new String[]{Config.GLOW_RADIAL, Config.GLOW_HORIZON}, Config.GLOW_STYLE_KEY, config.glowStyle);
+            showStyleDialog(Config.GLOW_STYLE_KEY, new String[]{Config.GLOW_RADIAL, Config.GLOW_HORIZON}, config.glowStyle, 4);
         } else if (id == R.id.glassStyleChoice) {
-            showStyleDialog(R.string.glass_style_label, new String[]{Config.GLASS_DEFAULT, Config.GLASS_RIM, Config.GLASS_HALO}, Config.GLASS_STYLE_KEY, config.glassStyle);
+            showStyleDialog(Config.GLASS_STYLE_KEY, new String[]{Config.GLASS_DEFAULT, Config.GLASS_RIM, Config.GLASS_HALO}, config.glassStyle, 5);
         } else if (id == R.id.handleViewInputsChoice) {
             toggle(Config.HANDLE_VIEW_INPUTS_KEY, config.handleViewInputs);
         } else if (id == R.id.inputsConnectedOnlyChoice) {
@@ -272,8 +298,7 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
             if (!hasOnTvChoices()) return;
             choices.edit().clear().commit();
             loadConfig();
-            changed();
-            refresh();
+            applyRefresh();
         } else if (id == R.id.defaultHomeChoice) {
             open(new Intent(this, HomeSettingsActivity.class));
         } else if (id == R.id.tvSettingsChoice) {
@@ -281,12 +306,14 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
         }
     }
 
-    private void showStyleDialog(int titleRes, String[] styles, String key, String def) {
-        showDialog(titleRes, styles, indexOf(styles, choices.getString(key, def)), which -> {
-            choices.edit().putString(key, styles[which]).apply();
-            changed();
-            refresh();
-        });
+    private void showStyleDialog(String key, String[] styles, String def, int mode) {
+        dialogMode = mode;
+        dialogValues = styles;
+        new AlertDialog.Builder(this)
+                .setTitle(key)
+                .setSingleChoiceItems(styles, indexOf(styles, choices.getString(key, def)), this)
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
     }
 
     private void showWallpaperPicker() {
@@ -309,35 +336,12 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
         int checked = "none".equals(current) ? labels.length - 2 : indexOfFile(images, current) + 1;
         if (checked < 1) checked = -1;
 
+        wallpaperImages = images;
+        dialogMode = 6;
         new AlertDialog.Builder(this)
                 .setTitle(R.string.wallpaper_label)
-                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-                    dialog.dismiss();
-                    if (which == 0) {
-                        try {
-                            startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), REQ_PICK_WALLPAPER);
-                        } catch (Exception e) {
-                            Toast.makeText(this, R.string.not_available, Toast.LENGTH_LONG).show();
-                        }
-                    } else if (which == labels.length - 1) {
-                        clearCustomWallpapers();
-                    } else if (which == labels.length - 2) {
-                        choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, "none").apply();
-                        changed();
-                        refresh();
-                    } else {
-                        File chosenFile = images.get(which - 1);
-                        choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, chosenFile.getAbsolutePath()).apply();
-                        changed();
-                        Toast.makeText(this, R.string.wallpaper_applied, Toast.LENGTH_SHORT).show();
-                        refresh();
-                    }
-                })
-                .setNeutralButton(R.string.wallpaper_theme_default, (dialog, which) -> {
-                    choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).apply();
-                    changed();
-                    refresh();
-                })
+                .setSingleChoiceItems(labels, checked, this)
+                .setNeutralButton(R.string.wallpaper_theme_default, this)
                 .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
@@ -357,9 +361,8 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
             new File(dir, "custom_wallpaper.jpg").delete();
         }
         choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).remove("wallpaper_counter").apply();
-        changed();
-        refresh();
-        Toast.makeText(this, R.string.wallpaper_clear_all, Toast.LENGTH_SHORT).show();
+        applyRefresh();
+        toast(R.string.wallpaper_clear_all);
     }
 
     private static void trimWallpapers(File wallDir) {
@@ -396,9 +399,8 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
             new File(dir, "custom_wallpaper.jpg").delete();
             choices.edit().putInt("wallpaper_counter", count)
                     .putString(Config.WALLPAPER_CHOICE_KEY, dest.getAbsolutePath()).apply();
-            changed();
-            refresh();
-            Toast.makeText(this, R.string.wallpaper_applied, Toast.LENGTH_SHORT).show();
+            applyRefresh();
+            toast(R.string.wallpaper_applied);
         }
     }
 
@@ -414,21 +416,16 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
             if (!seen) apps.add(new String[]{r.loadLabel(pm).toString(), pkg});
         }
         String[] labels = new String[apps.size() + 1];
+        String[] pkgs = new String[apps.size() + 1];
         labels[0] = getString(R.string.off);
         String current = choices.getString(OpenOnStart.KEY, "");
         int checked = 0;
         for (int i = 0; i < apps.size(); i++) {
             labels[i + 1] = apps.get(i)[0];
-            if (apps.get(i)[1].equals(current)) checked = i + 1;
+            pkgs[i + 1] = apps.get(i)[1];
+            if (pkgs[i + 1].equals(current)) checked = i + 1;
         }
-        showDialog(R.string.open_on_start_label, labels, checked, which -> {
-            if (which == 0) choices.edit().remove(OpenOnStart.KEY).apply();
-            else {
-                OpenOnStart.skipThisBoot(this);
-                choices.edit().putString(OpenOnStart.KEY, apps.get(which - 1)[1]).apply();
-            }
-            refresh();
-        });
+        showDialog(R.string.open_on_start_label, labels, checked, 3, pkgs);
     }
 
     private String openOnStartLabel() {
@@ -457,31 +454,34 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
         return 0;
     }
 
-    private void changed() {
+    private void applyRefresh() {
         setResult(RESULT_OK);
         choices.edit().putLong(Config.SETTINGS_REVISION_KEY,
                 choices.getLong(Config.SETTINGS_REVISION_KEY, 0) + 1).apply();
+        refresh();
+    }
+
+    private void toast(int res) {
+        Toast.makeText(this, res, Toast.LENGTH_SHORT).show();
     }
 
     private void setAdvanced(boolean enabled) {
         advancedEffects = enabled;
         choices.edit().putBoolean("advanced_effects", enabled).apply();
-        changed();
-        refresh();
+        applyRefresh();
     }
 
     private void toggle(String key, boolean def) {
         choices.edit().putBoolean(key, !choices.getBoolean(key, def)).apply();
-        changed();
-        refresh();
+        applyRefresh();
     }
 
     private void setText(int id, String text) {
         ((TextView) findViewById(id)).setText(text);
     }
 
-    private void setOnOffState(int id, int fmt, String key, boolean def) {
-        setText(id, getString(fmt, getString(choices.getBoolean(key, def) ? R.string.on : R.string.off)));
+    private void setOnOffState(int id, String key, boolean def) {
+        setText(id, key + ": " + getString(choices.getBoolean(key, def) ? R.string.on : R.string.off));
     }
 
     private static void selectIndex(TextView[] views, int sel) {
@@ -507,16 +507,16 @@ public final class LauncherSettingsActivity extends Activity implements View.OnC
                 : getString(R.string.wallpaper_theme_default);
         setText(R.id.wallpaperChoice, getString(R.string.wallpaper_state, wpDisplay));
         setText(R.id.bootToLiveTvChoice, getString(R.string.boot_to_live_tv_state,
-                getString(bootToLiveTv ? R.string.on : R.string.off)));
+                getString(choices.getBoolean(Config.BOOT_TO_LIVE_TV_KEY, config.bootToLiveTv) ? R.string.on : R.string.off)));
         setText(R.id.liveTvInputChoice, getString(R.string.live_tv_input_state, getLiveTvInputLabel(liveTvInputId)));
         setText(R.id.openOnStartChoice, getString(R.string.open_on_start_state, openOnStartLabel()));
-        setOnOffState(R.id.dockBandChoice, R.string.dock_band_state, Config.DOCK_BAND_KEY, config.dockBand);
-        setOnOffState(R.id.dockGlassChoice, R.string.dock_glass_state, Config.DOCK_GLASS_KEY, config.dockGlass);
-        setOnOffState(R.id.cinematicHomeChoice, R.string.cinematic_home_state, Config.CINEMATIC_HOME_KEY, config.cinematicHome);
-        setText(R.id.glowStyleChoice, getString(R.string.glow_style_state, choices.getString(Config.GLOW_STYLE_KEY, config.glowStyle)));
-        setText(R.id.glassStyleChoice, getString(R.string.glass_style_state, choices.getString(Config.GLASS_STYLE_KEY, config.glassStyle)));
-        setOnOffState(R.id.handleViewInputsChoice, R.string.handle_view_inputs_state, Config.HANDLE_VIEW_INPUTS_KEY, config.handleViewInputs);
-        setOnOffState(R.id.inputsConnectedOnlyChoice, R.string.inputs_connected_only_state, Config.INPUTS_CONNECTED_ONLY_KEY, config.inputsConnectedOnly);
+        setOnOffState(R.id.dockBandChoice, Config.DOCK_BAND_KEY, config.dockBand);
+        setOnOffState(R.id.dockGlassChoice, Config.DOCK_GLASS_KEY, config.dockGlass);
+        setOnOffState(R.id.cinematicHomeChoice, Config.CINEMATIC_HOME_KEY, config.cinematicHome);
+        setText(R.id.glowStyleChoice, Config.GLOW_STYLE_KEY + ": " + choices.getString(Config.GLOW_STYLE_KEY, config.glowStyle));
+        setText(R.id.glassStyleChoice, Config.GLASS_STYLE_KEY + ": " + choices.getString(Config.GLASS_STYLE_KEY, config.glassStyle));
+        setOnOffState(R.id.handleViewInputsChoice, Config.HANDLE_VIEW_INPUTS_KEY, config.handleViewInputs);
+        setOnOffState(R.id.inputsConnectedOnlyChoice, Config.INPUTS_CONNECTED_ONLY_KEY, config.inputsConnectedOnly);
         findViewById(R.id.followThemeChoice).setSelected(!hasOnTvChoices());
     }
 
