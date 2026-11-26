@@ -276,7 +276,7 @@ public class HomeKeyService extends AccessibilityService {
         }
         if (event.getKeyCode() == KeyEvent.KEYCODE_GUIDE || event.getKeyCode() == KeyEvent.KEYCODE_TV) {
             if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) {
-                openLiveTv();
+                RemoteKeys.launch(this, Config.load(this).liveTvPackage);
             }
             return true;
         }
@@ -455,6 +455,7 @@ public class HomeKeyService extends AccessibilityService {
                 new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY);
         return home != null && stockHomePackage.equals(home.activityInfo.packageName);
     }
+
 
     @Override
     public void onInterrupt() {
