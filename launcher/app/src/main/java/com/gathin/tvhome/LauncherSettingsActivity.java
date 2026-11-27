@@ -22,7 +22,6 @@ import android.widget.Toast;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -51,7 +50,6 @@ public final class LauncherSettingsActivity extends Activity
 
     private int dialogMode;
     private String[] dialogValues;
-    private List<File> wallpaperImages;
     private String activeIntKey;
     private int[] activeIntPresets;
     private TextView activeIntBadge;
@@ -61,12 +59,12 @@ public final class LauncherSettingsActivity extends Activity
             "Apps & Motion", "Inputs & Remote", "System & Reset"
     };
     private static final String[] SUBTITLES = {
-            "Arrange tiles, dock behavior, and grid spacing",
-            "Themes, wallpaper collection, glow, and cinematic shelf",
-            "Header pills, clock format, date lines, and screensaver",
-            "Tile reordering, app library, and motion smoothness",
-            "Live TV, startup app, HDMI inputs, and remote key helpers",
-            "Reset choices, clean launcher state, or open TV settings"
+            "Tiles, dock, and grid",
+            "Themes, wallpaper, and glow",
+            "Header pills, clock, and screensaver",
+            "Reorder, app library, and motion",
+            "Live TV, startup app, and remote",
+            "Reset state and TV settings"
     };
 
     private static final String[] THEMES = {"Default", "Minimal", "Glass", "Cinematic", "Retro", "Six Columns"};
@@ -415,7 +413,7 @@ public final class LauncherSettingsActivity extends Activity
             showDialog(R.string.theme_label, THEMES, indexOf(THEMES, choices.getString("selected_theme", "Default")), 1, THEMES);
         } else if ("act:wallpaper".equals(kind)) {
             activeIntBadge = badge;
-            showWallpaperPicker();
+            startActivityForResult(new Intent(this, WallpaperPickerActivity.class), REQ_PICK_WALLPAPER);
         } else if ("act:glow".equals(kind)) {
             activeIntBadge = badge;
             String[] styles = {Config.GLOW_RADIAL, Config.GLOW_HORIZON};
@@ -442,8 +440,8 @@ public final class LauncherSettingsActivity extends Activity
         } else if ("act:clean".equals(kind)) {
             dialogMode = 10;
             new AlertDialog.Builder(this)
-                    .setTitle("Clean config & restart")
-                    .setMessage("Clear all launcher settings, theme config, and custom wallpapers, then restart?")
+                    .setTitle("Reset all")
+                    .setMessage("Clear all settings and custom wallpapers?")
                     .setPositiveButton(android.R.string.ok, this)
                     .setNegativeButton(android.R.string.cancel, null).show();
         } else if ("act:home".equals(kind)) {
@@ -523,29 +521,6 @@ public final class LauncherSettingsActivity extends Activity
             String key = dialogMode == 4 ? Config.GLOW_STYLE_KEY : Config.GLASS_STYLE_KEY;
             choices.edit().putString(key, dialogValues[which]).apply();
             updateBadge(activeIntBadge, dialogValues[which], false);
-        } else if (dialogMode == 6) {
-            if (which == DialogInterface.BUTTON_NEUTRAL) {
-                choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).apply();
-                updateBadge(activeIntBadge, getString(R.string.wallpaper_theme_default), false);
-            } else if (which == 0) {
-                try {
-                    startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), REQ_PICK_WALLPAPER);
-                } catch (Exception e) {
-                    Toast.makeText(this, R.string.not_available, Toast.LENGTH_LONG).show();
-                }
-                return;
-            } else if (which == wallpaperImages.size() + 2) {
-                clearCustomWallpapers();
-                return;
-            } else if (which == wallpaperImages.size() + 1) {
-                choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, "none").apply();
-                updateBadge(activeIntBadge, getString(R.string.wallpaper_none), false);
-            } else {
-                File f = wallpaperImages.get(which - 1);
-                choices.edit().putString(Config.WALLPAPER_CHOICE_KEY, f.getAbsolutePath()).apply();
-                updateBadge(activeIntBadge, f.getName(), false);
-                toast(R.string.wallpaper_applied);
-            }
         } else if (dialogMode == 7) {
             choices.edit().putBoolean("advanced_effects", true).apply();
             updateBadge(activeIntBadge, getString(R.string.on), true);
@@ -574,93 +549,15 @@ public final class LauncherSettingsActivity extends Activity
         markChanged();
     }
 
-    private void showWallpaperPicker() {
-        List<File> images = new ArrayList<>();
-        File dir = Config.dir(this);
-        File[] searchDirs = {dir != null ? new File(dir, "wallpapers") : null, new File("/sdcard/Download"), new File("/sdcard/Pictures")};
-        for (File d : searchDirs) if (d != null) images.addAll(WallpaperRotation.images(d));
-        if (dir != null) {
-            File single = new File(dir, Config.WALLPAPER_NAME);
-            if (single.isFile()) images.add(single);
-        }
-
-        String[] labels = new String[images.size() + 3];
-        labels[0] = getString(R.string.wallpaper_pick_file);
-        for (int i = 0; i < images.size(); i++) labels[i + 1] = images.get(i).getName();
-        labels[images.size() + 1] = getString(R.string.wallpaper_none);
-        labels[images.size() + 2] = getString(R.string.wallpaper_clear_all);
-
-        String current = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
-        int checked = "none".equals(current) ? labels.length - 2 : indexOfFile(images, current) + 1;
-        if (checked < 1) checked = -1;
-
-        wallpaperImages = images;
-        dialogMode = 6;
-        new AlertDialog.Builder(this)
-                .setTitle(R.string.wallpaper_label)
-                .setSingleChoiceItems(labels, checked, this)
-                .setNeutralButton(R.string.wallpaper_theme_default, this)
-                .setNegativeButton(android.R.string.cancel, null)
-                .show();
-    }
-
-    private static List<File> getCustomWallpapers(File wallDir) {
-        List<File> list = new ArrayList<>();
-        File[] files = wallDir == null ? null : wallDir.listFiles();
-        if (files != null) for (File f : files) if (f.isFile() && f.getName().startsWith("wallpaper_")) list.add(f);
-        return list;
-    }
-
-    private void clearCustomWallpapers() {
-        File dir = Config.dir(this);
-        if (dir != null) {
-            File[] files = new File(dir, "wallpapers").listFiles();
-            if (files != null) for (File f : files) f.delete();
-            new File(dir, "custom_wallpaper.jpg").delete();
-        }
-        choices.edit().remove(Config.WALLPAPER_CHOICE_KEY).remove("wallpaper_counter").apply();
-        updateBadge(activeIntBadge, getString(R.string.wallpaper_theme_default), false);
-        markChanged();
-        toast(R.string.wallpaper_clear_all);
-    }
-
-    private static void trimWallpapers(File wallDir) {
-        List<File> list = getCustomWallpapers(wallDir);
-        while (list.size() > 5) {
-            File oldest = list.get(0);
-            for (File f : list) if (f.lastModified() < oldest.lastModified()) oldest = f;
-            oldest.delete();
-            list.remove(oldest);
-        }
-    }
-
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == REQ_PICK_WALLPAPER && resultCode == RESULT_OK && data != null && data.getData() != null) {
-            File dir = Config.dir(this);
-            if (dir == null) return;
-            File wallDir = new File(dir, "wallpapers");
-            wallDir.mkdirs();
-            int count = choices.getInt("wallpaper_counter", 0) + 1;
-            File dest = new File(wallDir, "wallpaper_" + count + ".jpg");
-            try (InputStream in = getContentResolver().openInputStream(data.getData());
-                 FileOutputStream out = new FileOutputStream(dest)) {
-                if (in == null) return;
-                byte[] buf = new byte[8192];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            } catch (IOException e) {
-                Toast.makeText(this, R.string.not_available, Toast.LENGTH_LONG).show();
-                return;
-            }
-            trimWallpapers(wallDir);
-            new File(dir, "custom_wallpaper.jpg").delete();
-            choices.edit().putInt("wallpaper_counter", count)
-                    .putString(Config.WALLPAPER_CHOICE_KEY, dest.getAbsolutePath()).apply();
-            updateBadge(activeIntBadge, dest.getName(), false);
+        if (requestCode == REQ_PICK_WALLPAPER && resultCode == RESULT_OK) {
+            String wpCur = choices.getString(Config.WALLPAPER_CHOICE_KEY, null);
+            String wpDisp = WallpaperRotation.CHOICE_NONE.equals(wpCur) ? getString(R.string.wallpaper_none)
+                    : wpCur != null ? new File(wpCur).getName() : getString(R.string.wallpaper_theme_default);
+            updateBadge(activeIntBadge, wpDisp, false);
             markChanged();
-            toast(R.string.wallpaper_applied);
         }
     }
 
@@ -737,15 +634,6 @@ public final class LauncherSettingsActivity extends Activity
 
     private void clearBootSkip() {
         getSharedPreferences(OpenOnStart.BOOT_PREFS, MODE_PRIVATE).edit().remove(OpenOnStart.BOOT_KEY).apply();
-    }
-
-    private static int indexOfFile(List<File> images, String choice) {
-        if (choice == null) return -1;
-        for (int i = 0; i < images.size(); i++) {
-            File f = images.get(i);
-            if (f.getName().equals(choice) || f.getAbsolutePath().equals(choice)) return i;
-        }
-        return -1;
     }
 
     private static int indexOf(String[] arr, String target) {

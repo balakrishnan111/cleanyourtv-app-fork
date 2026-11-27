@@ -60,6 +60,7 @@
     <string name="wallpaper_clear_all">Clear all</string>
     <string name="wallpaper_theme_default">Theme default</string>
     <string name="wallpaper_pick_file">Pick from device…</string>
+    <string name="wallpaper_grant_storage">Allow storage access</string>
     <string name="animations_state">Animations: %1$s</string>
     <string name="advanced_effects">Advanced effects</string>
     <string name="advanced_effects_state">Advanced effects: %1$s</string>
