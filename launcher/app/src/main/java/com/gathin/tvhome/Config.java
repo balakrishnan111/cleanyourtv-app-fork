@@ -237,6 +237,8 @@ final class Config {
     final boolean cinematicHome;
     /** The glow in the focused app's colour behind the dock (config.xml, ambient_glow); false keeps the background plain. */
     final boolean ambientGlow;
+    /** Top-portion colour overlay (config.xml, top_color_overlay); false removes ambient/heroArt tint on top. */
+    final boolean topColorOverlay;
     /** The focus highlight in the focused app's colour on every tile (config.xml, app_glow), as cinematic_home does for the dock. */
     final boolean appGlow;
     /** The rows fade out under the clock instead of being cut off (config.xml, fade_rows); TopFade. */
@@ -303,7 +305,7 @@ final class Config {
                    int[] settingsKeycodes, boolean settingsKeyPanel, boolean restoreKeyServices, boolean wallpaperEnabled, File wallpaper, List<File> wallpapers,
                    int wallpaperRotationMinutes, int wallpaperDim, int dockOpacity, String wallpaperOrder, boolean overlayApplied,
                    Festival festival, int[] inputKeycodes, List<String> appKeys, String stockHomeRedirect,
-                   List<RaceWeekend.Race> raceCalendar, boolean cinematicHome, boolean ambientGlow, boolean appGlow, boolean fadeRows, int homeIdleClockMinutes,
+                   List<RaceWeekend.Race> raceCalendar, boolean cinematicHome, boolean ambientGlow, boolean topColorOverlay, boolean appGlow, boolean fadeRows, int homeIdleClockMinutes,
                    boolean keyFilter, boolean dockGlass, String glowStyle, boolean wallpaperCaptions,
                    boolean handleViewInputs, boolean tileMenu, boolean dockEvenPadding, boolean dockBand, boolean cinematicDots, boolean cinematicWhiteFocus, boolean wifiStatusColor, int cinematicScrim, int cinematicArt,
                    Map<String, Set<String>> wallpaperMoods, boolean gamepadPassthrough, boolean consumeVolumeKeys, boolean volumePausesFilter, boolean homeIgnoreChannelKeys, boolean powerOnHome, boolean homeLongPressHome, boolean wifiStatusWarnings, List<String> topBarApps, boolean showGreeting, boolean headerWhite, boolean clockWallpaper, int clockWallpaperDim, boolean clockGlow, String glassStyle, boolean singleRow, boolean dockBandAll, boolean lunarDate, int lunarUtcOffset, boolean dateBelowClock, boolean vpnPill, String locale, boolean powerOnHomeAlways, boolean inputsConnectedOnly, boolean inputsCecStateOnly,
@@ -392,6 +394,7 @@ final class Config {
         this.raceCalendar = Collections.unmodifiableList(raceCalendar);
         this.cinematicHome = cinematicHome;
         this.ambientGlow = ambientGlow;
+        this.topColorOverlay = topColorOverlay;
         this.appGlow = appGlow;
         this.fadeRows = fadeRows;
         this.homeIdleClockMinutes = homeIdleClockMinutes;
@@ -522,6 +525,7 @@ final class Config {
         String stockHomeRedirect = res.getString(R.string.stock_home_redirect).trim();
         boolean cinematic = res.getBoolean(R.bool.cinematic_home);
         boolean ambientGlow = res.getBoolean(R.bool.ambient_glow);
+        boolean topColorOverlay = res.getBoolean(R.bool.top_color_overlay);
         boolean appGlow = res.getBoolean(R.bool.app_glow);
         boolean fadeRows = res.getBoolean(R.bool.fade_rows);
         int idleClockMinutes = res.getInteger(R.integer.home_idle_clock_minutes);
@@ -639,6 +643,7 @@ final class Config {
             stockHomeRedirect = string(json, "stock_home_redirect", stockHomeRedirect);
             cinematic = bool(json, "cinematic_home", cinematic);
             ambientGlow = bool(json, "ambient_glow", ambientGlow);
+            topColorOverlay = bool(json, "top_color_overlay", topColorOverlay);
             appGlow = bool(json, "app_glow", appGlow);
             fadeRows = bool(json, "fade_rows", fadeRows);
             idleClockMinutes = integer(json, "home_idle_clock_minutes", idleClockMinutes, 0, 1440);
@@ -732,6 +737,7 @@ final class Config {
         tileMenu = choices.getBoolean("tile_menu", tileMenu);
         moduleCards = choices.getBoolean("module_cards", moduleCards);
         ambientGlow = choices.getBoolean("ambient_glow", ambientGlow);
+        topColorOverlay = choices.getBoolean("top_color_overlay", topColorOverlay);
         appGlow = choices.getBoolean("app_glow", appGlow);
         glowSnap = choices.getBoolean("glow_snap", glowSnap);
         fadeRows = choices.getBoolean("fade_rows", fadeRows);
@@ -805,7 +811,7 @@ final class Config {
                 vpn, homeSettings, showStats, gameDay, library, librarySelection, libraryOkOpens, uniformTiles, background,
                 Math.max(0, Math.min(100, skyIntensity)), settingsKeycodes, settingsKeyPanel, restoreKeyServices, wallpaperEnabled, wallpaper,
                 wallpapers, rotationMinutes, wallpaperDim, dockOpacity, wallpaperOrder, applied, festival, inputKeycodes, appKeys, stockHomeRedirect,
-                json == null ? Collections.emptyList() : raceCalendar(json), cinematic, ambientGlow, appGlow, fadeRows,
+                json == null ? Collections.emptyList() : raceCalendar(json), cinematic, ambientGlow, topColorOverlay, appGlow, fadeRows,
                 Math.max(0, idleClockMinutes), keyFilter, dockGlass, glowStyle, wallpaperCaptions, handleViewInputs, tileMenu, dockEvenPadding,
                 dockBand, cinematicDots, cinematicWhiteFocus, wifiStatusColor, cinematicScrim, cinematicArt, wallpaperMoods, gamepadPassthrough,
                 consumeVolumeKeys, volumePausesFilter, homeIgnoreChannelKeys, powerOnHome, homeLongPressHome, wifiStatusWarnings, topBarApps, showGreeting, headerWhite, clockWallpaper,
@@ -856,7 +862,7 @@ final class Config {
         "wifi_status_color", "wifi_status_warnings", "show_stats", "show_greeting", "header_white",
         "date_below_clock", "shamsi_date", "lunar_date", "app_library", "library_button", "show_library_pill",
         "app_library_selection", "library_ok_opens", "tile_menu", "module_cards",
-        "ambient_glow", "app_glow", "glow_snap", "fade_rows", "reduced_motion", "focus_overshoot",
+        "top_color_overlay", "ambient_glow", "app_glow", "glow_snap", "fade_rows", "reduced_motion", "focus_overshoot",
         "cinematic_dots", "cinematic_white_focus", "cinematic_scrim", "cinematic_art",
         "wallpaper_true_color", "wallpaper_captions", "sky_intensity",
         "home_idle_clock_minutes", "back_opens_clock", "clock_wallpaper", "clock_wallpaper_dim", "clock_glow"
@@ -901,6 +907,7 @@ final class Config {
             case "library_ok_opens": return libraryOkOpens;
             case "tile_menu": return tileMenu;
             case "module_cards": return moduleCards;
+            case "top_color_overlay": return topColorOverlay;
             case "ambient_glow": return ambientGlow;
             case "app_glow": return appGlow;
             case "glow_snap": return glowSnap;
